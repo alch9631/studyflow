@@ -40,7 +40,9 @@ import {
   regeneratePlan,
   healCoursePlan,
   isCourseOverloaded,
+  todayISO,
 } from "./planService";
+import { toUTCDate } from "./validate";
 
 let passed = 0;
 let failed = 0;
@@ -54,7 +56,9 @@ function check(name: string, cond: boolean) {
   }
 }
 
-const FUTURE_EXAM = new Date("2026-12-01T00:00:00Z");
+const TODAY = toUTCDate(todayISO()).getTime();
+const DAY_MS = 86_400_000;
+const FUTURE_EXAM = new Date(TODAY + 28 * DAY_MS);
 
 /** Create a user with one course (topics + a block + an assignment) and return ids. */
 async function seedUser(tag: string) {
@@ -83,7 +87,7 @@ async function seedUser(tag: string) {
       courseId: course.id,
       topicId: course.topics[0].id,
       topicTitle: `${tag} MARKER`,
-      date: new Date("2026-06-10T00:00:00Z"),
+      date: new Date(TODAY - DAY_MS),
       minutes: 42,
       completed: true,
       kind: "study",
