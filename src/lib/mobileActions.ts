@@ -51,6 +51,7 @@ const messages: Record<string, string> = {
   "exam-too-far": "Choose an exam within the next two years.", "source-unavailable": "The university exam schedule is unavailable. Your saved dates are unchanged.",
   conflict: "The exam schedule changed. Refresh before applying dates.", "exam-day": "Study sessions must be before the exam.",
   "save-error": "Couldn't save the exam dates. Please try again.",
+  "import-paste": "File import is unavailable. Paste the course name on the first line and a topic on each line below.",
   "note-conflict": "This note changed on another device. Reopen it before saving again.",
   "undo-unavailable": "The last adjustment can no longer be undone because the plan changed or the undo period ended.",
 };

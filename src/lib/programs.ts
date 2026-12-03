@@ -1,14 +1,16 @@
-// TUHH degree programs (Studiengänge) the catalog knows about.
+// Degree programs (Studiengänge) the Hamburg catalog knows about.
 // `seeded` = we have the module handbook imported; others fall back to manual
-// entry (paste a syllabus / add courses by hand). Full Bachelor list per
-// tuhh.de/tuhh/studium/studienangebot.
+// entry (paste a syllabus / add courses by hand).
+export type CatalogUniversity = "TUHH" | "HAW Hamburg";
+
 export type Program = {
   code: string;
   name: string;
   seeded: boolean;
+  university: CatalogUniversity;
 };
 
-export const PROGRAMS: Program[] = [
+const TUHH_PROGRAMS: Omit<Program, "university">[] = [
   { code: "IIW", name: "Informatik-Ingenieurwesen", seeded: true },
   { code: "AIW", name: "Allgemeine Ingenieurwissenschaften", seeded: false },
   { code: "BUI", name: "Bau- und Umweltingenieurwesen", seeded: false },
@@ -25,6 +27,12 @@ export const PROGRAMS: Program[] = [
   { code: "SB", name: "Schiffbau", seeded: false },
   { code: "TM", name: "Technomathematik", seeded: false },
   { code: "WING", name: "Wirtschaftsingenieurwesen – Logistik und Mobilität", seeded: false },
+];
+
+export const PROGRAMS: Program[] = [
+  ...TUHH_PROGRAMS.map((program): Program => ({ ...program, university: "TUHH" })),
+  { code: "HAW-AI", name: "Angewandte Informatik", seeded: true, university: "HAW Hamburg" },
+  { code: "HAW-ITS", name: "Informatik Technischer Systeme", seeded: true, university: "HAW Hamburg" },
 ];
 
 export function programByCode(code: string): Program | undefined {

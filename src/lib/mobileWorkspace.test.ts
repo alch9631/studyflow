@@ -171,6 +171,72 @@ async function main() {
     const detail = await (await request(`courses/${course.id}`, token)).json();
     assert.equal(detail.files.find((f: { id: string }) => f.id === paper.id).mockExamQuestions, 2);
   });
+  await check("pasted syllabuses save their topics and plan with AI off or extraction failing", async () => {
+    const savedFetch = globalThis.fetch;
+    const savedKeys = {
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    };
+    try {
+      delete process.env.ANTHROPIC_API_KEY;
+      delete process.env.OPENAI_API_KEY;
+      let aiCalls = 0;
+      globalThis.fetch = async () => {
+        aiCalls++;
+        return new Response(JSON.stringify({ error: { message: "Test provider error" } }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        });
+      };
+      for (const [mode, title] of [["no-key", "Numerical Methods"], ["provider-error", "Applied Algebra"], ["manual", "Linear Algebra"]]) {
+        if (mode === "provider-error") process.env.OPENAI_API_KEY = "fixture";
+        const response = await request("actions/importSyllabus", token, {
+          syllabus: `# ${title}\r\n\r\n- Vectors\r\n2. Matrices`,
+          mode,
+          studyDays: ["1", "2", "3", "4", "5"],
+        });
+        assert.equal(response.status, 200);
+        const { redirect, message } = await response.json();
+        assert.equal(message, "imported-manual");
+        const id = /^\/courses\/([^?]+)/.exec(redirect)![1];
+        const saved = await prisma.course.findUniqueOrThrow({
+          where: { id, userId: owner.id },
+          include: { topics: { orderBy: { order: "asc" } }, blocks: true },
+        });
+        assert.equal(saved.name, title);
+        assert.deepEqual(saved.topics.map((topic) => topic.title), ["Vectors", "Matrices"]);
+        assert.ok(saved.blocks.length > 0);
+      }
+      assert.equal(aiCalls, 1, "only automatic import with a configured provider calls AI");
+    } finally {
+      globalThis.fetch = savedFetch;
+      for (const [key, value] of Object.entries(savedKeys)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+  await check("the HAW catalog serves both programs and saves shared module codes separately", async () => {
+    const response = await request("catalog?q=HAW", token);
+    assert.equal(response.status, 200);
+    const modules: { id: string; code: string; program: string; university: string }[] = await response.json();
+    assert.ok(modules.every((module) => module.university === "HAW Hamburg"));
+    const discreteMath = modules.filter((module) => module.code === "DM");
+    assert.deepEqual(discreteMath.map((module) => module.program), ["HAW-AI", "HAW-ITS"]);
+    const ids = discreteMath.map((module) => module.id);
+    const fetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => new Response(null, { status: 400 });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        assert.equal((await request("actions/addFromCatalog", token, { moduleId: ids })).status, 200);
+      }
+    } finally {
+      globalThis.fetch = fetch;
+    }
+    const saved = await prisma.course.findMany({ where: { userId: owner.id, sourceCode: { in: ids } } });
+    assert.deepEqual(saved.map((course) => course.sourceCode).sort(), ids.toSorted());
+    assert.ok(saved.every((course) => course.ects === 6));
+  });
   await check("native upload batches continue after a failed original and retry only failures", async () => {
     const originals = [{ name: "one.pdf" }, { name: "two.pdf" }, { name: "three.pdf" }];
     const sent: string[] = []; const progress: number[] = []; let active = 0;

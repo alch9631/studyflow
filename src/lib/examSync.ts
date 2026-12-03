@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { HAW_SOURCE_PREFIX, isHawSource } from "./hawCatalog";
 import { coursePassed } from "./coursePassed";
 import { rebuildSchedule, todayISO } from "./planService";
 import { isValidISODate } from "./validate";
@@ -26,12 +27,15 @@ export function buildExamSyncPreview(
   return {
     semester: schedule.semester, checkedAt: schedule.checkedAt, exams,
     courses: courses.filter((course) => !coursePassed(course)).map((course): ExamSyncCourse => {
+      const currentDate = course.examDate.toISOString().slice(0, 10);
+      if (isHawSource(course.sourceCode)) {
+        return { id: course.id, name: course.name, currentDate, suggestedKey: "", matchedKey: "", hint: "manual" };
+      }
       const names = new Set([normalizeExamName(course.name), ...(course.sourceCode ? aliases.get(course.sourceCode) ?? [] : [])]);
       const matches = course.examSourceTitle
         ? schedule.exams.filter((exam) => normalizeExamName(exam.title) === normalizeExamName(course.examSourceTitle!))
         : schedule.exams.filter((exam) => exam.names.some((name) => names.has(name)));
       const available = matches.filter((exam) => eligible.has(exam.key));
-      const currentDate = course.examDate.toISOString().slice(0, 10);
       let hint: ExamSyncCourse["hint"] = "unmatched";
       if (matches.length > 1 && available.length > 0) hint = "ambiguous";
       else if (available.length === 1) hint = "matched";
@@ -57,7 +61,7 @@ async function syncCourses(userId: string, db: Pick<typeof prisma, "course" | "m
 
 export async function getExamSyncPreview(userId: string, schedule: ExamSchedule): Promise<ExamSyncPreview> {
   const { courses, templates } = await syncCourses(userId);
-  return buildExamSyncPreview(courses, templates, schedule, todayISO());
+  return buildExamSyncPreview(courses.filter((course) => !isHawSource(course.sourceCode)), templates, schedule, todayISO());
 }
 
 /** A failed check never replaces the last successful schedule. */
@@ -127,6 +131,7 @@ export async function applyExamDateChanges(userId: string, changes: ExamDateChan
         where: {
           id: update.courseId, userId, examDate: new Date(`${update.expectedDate}T00:00:00Z`),
           passed: false, OR: [{ grade: null }, { grade: { gt: 4 } }],
+          AND: [{ OR: [{ sourceCode: null }, { sourceCode: { not: { startsWith: HAW_SOURCE_PREFIX } } }] }],
         },
         data: { examDate: new Date(`${update.date}T00:00:00Z`), examSourceTitle: update.title },
       });

@@ -141,7 +141,7 @@ export default function Exams() {
           <LinkButton label="Edit date" onPress={() => editDate(details.course)} />
           <LinkButton label="Edit grade" onPress={() => editGrade(details.course)} />
           <LinkButton label={details.course.isPassed ? "Unmark passed" : "Mark done"} onPress={() => details.course.isPassed ? unmark(details.course) : void setPassed(details.course, true)} />
-          {!isDemo && details.exam && <LinkButton label="Match published exam" onPress={() => { const exam = details.exam!; setDetails(null); void loadOptions(exam); }} />}
+          {!isDemo && details.exam && details.exam.hint !== "manual" && <LinkButton label="Match published exam" onPress={() => { const exam = details.exam!; setDetails(null); void loadOptions(exam); }} />}
         </>}
       </ScrollView>
     </Modal>

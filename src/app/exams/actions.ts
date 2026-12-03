@@ -1,5 +1,6 @@
 "use server";
 
+import { isHawSource } from "@/lib/hawCatalog";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/devUser";
@@ -36,10 +37,10 @@ export async function getExamOptions(courseId: string): Promise<ExamOptionsResul
   const userId = await getCurrentUserId();
   if (typeof courseId !== "string" || courseId.length > 200) return { ok: false, reason: "invalid" };
   const [course, user] = await Promise.all([
-    prisma.course.findFirst({ where: { id: courseId, userId }, select: { name: true, examSourceTitle: true, passed: true, grade: true } }),
+    prisma.course.findFirst({ where: { id: courseId, userId }, select: { name: true, sourceCode: true, examSourceTitle: true, passed: true, grade: true } }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { examSchedule: true } }),
   ]);
-  if (!course || coursePassed(course)) return { ok: false, reason: "invalid" };
+  if (!course || coursePassed(course) || isHawSource(course.sourceCode)) return { ok: false, reason: "invalid" };
   const schedule = readStoredExamSchedule(user.examSchedule);
   if (!schedule) return { ok: false, reason: "source-unavailable" };
   const name = normalizeExamName(course.examSourceTitle ?? course.name);

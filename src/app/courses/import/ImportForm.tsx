@@ -19,12 +19,7 @@ const DAYS = [
   { v: 0, key: "Su" },
 ] as const;
 
-/**
- * Accessible syllabus-import form. `enabled` mirrors the server-side AI-key gate
- * (computed in the page); when off, inputs are disabled but still labelled. The
- * `importSyllabus` action is unchanged.
- */
-export default function ImportForm({ enabled, dailyBudget }: { enabled: boolean; dailyBudget: number }) {
+export default function ImportForm({ manual, dailyBudget }: { manual: boolean; dailyBudget: number }) {
   const t = useT();
   return (
     <ValidatedForm
@@ -38,25 +33,25 @@ export default function ImportForm({ enabled, dailyBudget }: { enabled: boolean;
         const text = typeof raw === "string" ? raw.trim() : "";
         const file = fd.get("file");
         const hasFile = file instanceof File && file.size > 0;
-        return !text && !hasFile ? { syllabus: t("importCourse.emptyError") } : null;
+        if (text || (!manual && hasFile)) return null;
+        return { syllabus: t(manual ? "importCourse.pasteRequired" : "importCourse.emptyError") };
       }}
       className="space-y-5"
     >
-      <div>
+      {manual ? <input type="hidden" name="mode" value="manual" /> : <div>
         <p className="mb-1 block text-sm font-medium">
           {t("importCourse.uploadLabel")} <span className="text-gray-500 dark:text-gray-400">{t("importCourse.uploadFormats")}</span>
         </p>
-        <FilePicker disabled={!enabled} />
-      </div>
+        <FilePicker />
+      </div>}
 
       <Field name="syllabus" label={t("importCourse.pasteLabel")}>
         {(p) => (
           <Textarea
             {...p}
             rows={8}
-            disabled={!enabled}
-            placeholder={t("importCourse.pastePlaceholder")}
-            className="mt-1 w-full font-mono text-xs disabled:bg-gray-100 dark:disabled:bg-gray-800"
+            placeholder={t(manual ? "importCourse.manualPlaceholder" : "importCourse.pastePlaceholder")}
+            className="mt-1 w-full font-mono text-sm"
           />
         )}
       </Field>
@@ -82,10 +77,9 @@ export default function ImportForm({ enabled, dailyBudget }: { enabled: boolean;
       <SubmitButton
         variant="primary"
         size="lg"
-        disabled={!enabled}
-        pendingLabel={t("importCourse.extracting")}
+        pendingLabel={t(manual ? "newCourse.creating" : "importCourse.extracting")}
       >
-        {t("importCourse.submit")}
+        {t(manual ? "newCourse.submit" : "importCourse.submit")}
       </SubmitButton>
     </ValidatedForm>
   );

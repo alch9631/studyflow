@@ -115,12 +115,12 @@ export default function ExamsList({ data }: { data: ExamsPageData }) {
               {verified && course.published?.time && <span>{course.published.time}</span>}
               {verified && <span className="text-muted-foreground">TUHH</span>}
             </p>
-            {!verified && data.checkedAt && <p className="mt-1 text-sm text-muted-foreground">
+            {!verified && (data.checkedAt || course.hint === "manual") && <p className="mt-1 text-sm text-muted-foreground">
               {course.published?.date
                 ? t("exams.publishedDate", { date: formatDate(course.published.date) }) : t(`exams.hints.${course.hint}`)}
             </p>}
           </div>
-          {data.checkedAt && <button type="button" aria-disabled={busy} onClick={(event) => { if (!busy) void openMatcher(course, event.currentTarget); }}
+          {data.checkedAt && course.hint !== "manual" && <button type="button" aria-disabled={busy} onClick={(event) => { if (!busy) void openMatcher(course, event.currentTarget); }}
             aria-label={t("exams.chooseFor", { course: course.name })} title={t("exams.choose")}
             className={iconButtonClass("inline-flex shrink-0 items-center justify-center text-muted-foreground hover:bg-accent aria-disabled:opacity-50")}>
             <Pencil className="h-4 w-4" aria-hidden="true" />

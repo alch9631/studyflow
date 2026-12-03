@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUserId } from "@/lib/devUser";
 import { addFromCatalog } from "../courses/actions";
 import { programByCode, PROGRAMS } from "@/lib/programs";
+import { hawModules } from "@/lib/hawCatalog";
 import { Button } from "@/components/ui/button";
 import { getT } from "@/components/i18n/server";
 import type { MessageKey } from "@/components/i18n/messages";
@@ -32,8 +33,7 @@ export default async function CatalogPage({
       ? t(`catalog.banners.${msg}` as MessageKey)
       : undefined;
 
-  // Detect "already added": compare each module's `code` against the source code
-  // of the student's existing catalog-sourced courses (Course.sourceCode).
+  // Compare each module against the source code of the student's saved courses.
   const userId = await getCurrentUserId();
   const dailyBudget = await currentDailyBudget(userId);
   const taken = await prisma.course.findMany({
@@ -42,20 +42,21 @@ export default async function CatalogPage({
   });
   const takenCodes = new Set(taken.map((c) => c.sourceCode));
 
-  const allModules = await prisma.moduleTemplate.findMany({
-    where: { university: "TUHH", program: program.code },
-    orderBy: [{ section: "asc" }, { name: "asc" }],
-    // Only the fields the list/detail toggle renders — skip examSemester etc.
-    select: {
-      id: true,
-      code: true,
-      name: true,
-      section: true,
-      ects: true,
-      content: true,
-      examDate: true,
-    },
-  });
+  const allModules = program.university === "HAW Hamburg"
+    ? hawModules.filter((m) => m.program === program.code)
+    : await prisma.moduleTemplate.findMany({
+      where: { university: program.university, program: program.code },
+      orderBy: [{ section: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        section: true,
+        ects: true,
+        content: true,
+        examDate: true,
+      },
+    });
 
   // Shape for the client picker: pre-trim the handbook snippet, pre-serialize the
   // exam date, and flag the already-added modules — so the island never carries
@@ -68,7 +69,7 @@ export default async function CatalogPage({
     ects: m.ects,
     examDate: m.examDate ? m.examDate.toISOString().slice(0, 10) : null,
     snippet: (m.content ?? "").replace(/\s+/g, " ").trim().slice(0, 240),
-    added: takenCodes.has(m.code),
+    added: takenCodes.has(program.university === "HAW Hamburg" ? m.id : m.code),
   }));
   const addableCount = modules.filter((m) => !m.added).length;
 
@@ -88,29 +89,31 @@ export default async function CatalogPage({
 
       <div className="mb-5">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          {t("catalog.modulesLabel")} · {program.code}
+          {t("catalog.modulesLabel")} · {program.university}
         </p>
         <h1 className="text-xl font-bold leading-tight sm:text-2xl">{program.name}</h1>
 
-        {/* Switch program (server-driven — modules are fetched per program). */}
-        {seededPrograms.length > 1 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {seededPrograms.map((p) => (
-              <Link
-                key={p.code}
-                href={`/catalog?program=${p.code}`}
-                aria-current={p.code === program.code ? "page" : undefined}
-                className={`inline-flex items-center rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
-                  p.code === program.code
-                    ? "bg-brand text-brand-foreground"
-                    : "border border-gray-200 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-                }`}
-              >
-                {p.code}
-              </Link>
-            ))}
+        {(["TUHH", "HAW Hamburg"] as const).map((university) => (
+          <div key={university} className="mt-3">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">{university}</p>
+            <div className="flex flex-wrap gap-2">
+              {seededPrograms.filter((p) => p.university === university).map((p) => (
+                <Link
+                  key={p.code}
+                  href={`/catalog?program=${p.code}`}
+                  aria-current={p.code === program.code ? "page" : undefined}
+                  className={`inline-flex min-h-11 items-center rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+                    p.code === program.code
+                      ? "bg-brand text-brand-foreground"
+                      : "border border-gray-200 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                  }`}
+                >
+                  {p.university === "TUHH" ? p.code : p.name}
+                </Link>
+              ))}
+            </div>
           </div>
-        )}
+        ))}
 
         {/* Pick official modules below, or take a manual / import route. */}
         <div className="mt-3 flex flex-wrap gap-2">
@@ -166,7 +169,7 @@ export default async function CatalogPage({
             </span>
           </div>
 
-          <CatalogBrowser modules={modules} action={addFromCatalog} dailyBudget={dailyBudget} />
+          <CatalogBrowser key={program.code} programCode={program.code} modules={modules} action={addFromCatalog} dailyBudget={dailyBudget} />
         </>
       )}
     </main>

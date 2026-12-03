@@ -2,7 +2,6 @@ import { getCurrentUserId } from "@/lib/devUser";
 import { currentDailyBudget } from "@/lib/studyAvailability";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { isSyllabusAIEnabled } from "@/lib/syllabus";
 import ImportForm from "./ImportForm";
@@ -19,23 +18,16 @@ export const metadata: Metadata = {
 
 // Server-reject banners `importSyllabus` can bounce back with (allowlist so a
 // tampered ?msg can never reach t() with an arbitrary key).
-const BANNER_KEYS = new Set(["import-empty", "import-unsupported", "rate-limited"]);
+const BANNER_KEYS = new Set(["import-empty", "import-unsupported", "import-paste", "rate-limited"]);
 
 export default async function ImportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ msg?: string }>;
+  searchParams: Promise<{ mode?: string; msg?: string }>;
 }) {
-  const { msg } = await searchParams;
-  const enabled = isSyllabusAIEnabled();
-  const isDev = process.env.NODE_ENV !== "production";
-
-  // In production with AI off, don't present a disabled screen as a product flow:
-  // the manual add path still works, so send the user there. The disabled screen
-  // (with its env-var setup note) is a development affordance only.
-  if (!enabled && !isDev) {
-    redirect("/courses/new");
-  }
+  const { mode, msg } = await searchParams;
+  const aiEnabled = isSyllabusAIEnabled();
+  const manual = !aiEnabled || mode === "manual" || msg === "import-paste";
 
   const t = await getT();
   const dailyBudget = await currentDailyBudget(await getCurrentUserId());
@@ -51,20 +43,16 @@ export default async function ImportPage({
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t("importCourse.back")}
       </Link>
-      <h1 className="mb-1 mt-2 text-2xl font-bold">{t("importCourse.title")}</h1>
-      <p className="mb-6 text-sm text-gray-500 dark:text-gray-400">
-        {t("importCourse.subtitlePre")}<em>{t("importCourse.subtitleOr")}</em>{t("importCourse.subtitlePost")}
+      <h1 className="mb-1 mt-2 text-2xl font-bold">{t(manual ? "importCourse.manualTitle" : "importCourse.title")}</h1>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {t(manual ? "importCourse.manualHint" : "importCourse.subtitle")}
       </p>
-
-      {!enabled && isDev && (
-        <div className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          {t("importCourse.aiOffPre")}<code>OPENAI_API_KEY</code>{t("importCourse.aiOffMid")}
-          <code>ANTHROPIC_API_KEY</code>{t("importCourse.aiOffEnv")}
-          <code>.env</code>{t("importCourse.aiOffPost")}
-        </div>
+      {aiEnabled && (
+        <Link href={manual ? "/courses/import" : "/courses/import?mode=manual"} className="mb-4 inline-flex min-h-11 items-center text-sm text-brand-ink underline">
+          {t(manual ? "importCourse.title" : "importCourse.manualTitle")}
+        </Link>
       )}
-
-      <ImportForm enabled={enabled} dailyBudget={dailyBudget} />
+      <ImportForm manual={manual} dailyBudget={dailyBudget} />
     </main>
   );
 }

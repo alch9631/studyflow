@@ -44,9 +44,11 @@ export default function CatalogBrowser({
   modules,
   action,
   dailyBudget,
+  programCode,
 }: {
   modules: CatalogModule[];
   dailyBudget: number;
+  programCode: string;
   action: (formData: FormData) => void | Promise<void>;
 }) {
   const t = useT();
@@ -140,6 +142,7 @@ export default function CatalogBrowser({
       </div>
 
       <form id={formId} action={action} className="space-y-3 pb-28">
+        <input type="hidden" name="program" value={programCode} />
         {/* Calm, search-first default: a short prompt instead of an open list. */}
         {!revealLists && bySection.length > 0 && (
           <p className="rounded-xl border border-dashed border-gray-200 bg-gray-50 px-4 py-3 text-center text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400">

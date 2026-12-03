@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { hawModules, isHawSource } from "@/lib/hawCatalog";
+import { programByCode } from "@/lib/programs";
 import { getCurrentUserId } from "@/lib/devUser";
 import { regeneratePlan, healCoursePlan, aiOptimizeCourse, rebuildSchedule, todayISO } from "@/lib/planService";
 import { coursePassed } from "@/lib/coursePassed";
@@ -12,6 +14,7 @@ import {
   isSyllabusAIEnabled,
   interpretProgress,
   analyzeModuleContent,
+  type ExtractedSyllabus,
 } from "@/lib/syllabus";
 import { MINUTES_PER_EFFORT } from "@/lib/planner";
 import { classifyFile, isFileCategory, type FileCategory } from "@/lib/fileCategory";
@@ -197,7 +200,10 @@ export async function createCourse(formData: FormData) {
  */
 export async function addFromCatalog(formData: FormData) {
   const userId = await getCurrentUserId();
-  if (!rateLimitOK("COURSE_WRITE", userId)) redirect("/catalog?msg=rate-limited");
+  const program = programByCode(str(formData.get("program")));
+  const catalogUrl = program ? `/catalog?program=${program.code}` : "/catalog";
+  const catalogBanner = (message: string) => `${catalogUrl}${program ? "&" : "?"}msg=${message}`;
+  if (!rateLimitOK("COURSE_WRITE", userId)) redirect(catalogBanner("rate-limited"));
   await confirmDailyBudget(userId, formData);
   // Bound the selection so junk/oversized ids can't reach Prisma.
   const ids = formData
@@ -205,12 +211,16 @@ export async function addFromCatalog(formData: FormData) {
     .map(String)
     .filter((s) => s.length > 0 && s.length <= 200)
     .slice(0, LIMITS.MAX_CATALOG_ADD_BATCH);
-  if (ids.length === 0) redirect("/catalog");
+  if (ids.length === 0) redirect(catalogUrl);
 
-  const templates = await prisma.moduleTemplate.findMany({
+  const storedTemplates = await prisma.moduleTemplate.findMany({
     where: { id: { in: ids } },
     select: { name: true, content: true, ects: true, code: true, examDate: true },
   });
+  const templates = [
+    ...storedTemplates,
+    ...hawModules.filter((module) => ids.includes(module.id)).map((module) => ({ ...module, code: module.id })),
+  ];
 
   // Don't let a bulk catalog add push the user past the course cap.
   guardCountBy(
@@ -264,7 +274,14 @@ export async function addFromCatalog(formData: FormData) {
   try {
     createdIds = await prisma.$transaction(async (tx) => {
       const ids: string[] = [];
+      const sourceCodes = prepared.filter((p) => isHawSource(p.code)).map((p) => p.code);
+      const addedHaw = sourceCodes.length ? await tx.course.findMany({
+        where: { userId, sourceCode: { in: sourceCodes } },
+        select: { sourceCode: true },
+      }) : [];
+      const addedHawCodes = new Set(addedHaw.map((course) => course.sourceCode));
       for (const p of prepared) {
+        if (addedHawCodes.has(p.code)) continue;
         const course = await tx.course.create({
           data: {
             name: p.name,
@@ -283,7 +300,7 @@ export async function addFromCatalog(formData: FormData) {
     });
   } catch (e) {
     logActionError("addFromCatalog", e);
-    redirect("/catalog?msg=add-failed");
+    redirect(catalogBanner("add-failed"));
   }
 
   // Plans are rebuilt AFTER the committed batch; a replan hiccup is logged, not
@@ -328,43 +345,53 @@ async function extractTextFromFile(file: File): Promise<string> {
 }
 
 /**
- * Build a course from a pasted syllabus AND/OR an uploaded study material
- * (lecture script, PDF, notes). AI extracts the topics + exam date, then plans.
+ * Build a course from a syllabus. Pasted lines can be saved directly when
+ * extraction is unavailable. Files require extraction.
  */
 export async function importSyllabus(formData: FormData) {
   const userId = await getCurrentUserId();
-  await confirmDailyBudget(userId, formData);
-  // Redirect-with-banner instead of throwing — a thrown error here lands on the
-  // full-page error boundary and loses the typed form.
-  // Tightest budget first — an imported document costs the same provider tokens
-  // as an uploaded one (see AI_DOCUMENT in rateLimitPolicy.ts).
-  if (!rateLimitOK("AI_DOCUMENT", userId) || !rateLimitOK("AI", userId)) {
-    redirect("/courses/import?msg=rate-limited");
-  }
-  let text = longText(formData.get("syllabus"));
+  if (!rateLimitOK("COURSE_WRITE", userId)) redirect("/courses/import?msg=rate-limited");
+  const pasted = longText(formData.get("syllabus"));
   const studyDays = sanitizeStudyDays(formData.getAll("studyDays").map(String));
-
   const file = formData.get("file");
-  if (file instanceof File && file.size > 0) {
-    // A rejected file type must come back as a banner on the import form. Left
-    // to throw it hits the full-page error boundary and the user loses every
-    // field they typed — the same reason the rate-limit check redirects above.
-    let fromFile: string;
-    try {
-      fromFile = await extractTextFromFile(file);
-    } catch (e) {
-      if (!(e instanceof UnsupportedFileError)) throw e;
-      logActionError("importSyllabus.extract", e);
-      redirect("/courses/import?msg=import-unsupported");
-    }
-    text = text ? `${text}\n\n${fromFile}` : fromFile;
-  }
-  if (!text.trim()) redirect("/courses/import?msg=import-empty");
+  const upload = file instanceof File && file.size > 0 ? file : null;
+  if (!pasted && !upload) redirect("/courses/import?msg=import-empty");
 
-  // Defensive cap before the AI call + write: don't exceed the course limit.
   guardCount(await prisma.course.count({ where: { userId } }), LIMITS.MAX_COURSES_PER_USER, "courses");
+  let extracted: ExtractedSyllabus | undefined;
+  if (isSyllabusAIEnabled() && formData.get("mode") !== "manual"
+    && rateLimitOK("AI_DOCUMENT", userId) && rateLimitOK("AI", userId)) {
+    let fromFile = "";
+    if (upload) {
+      try {
+        fromFile = (await extractTextFromFile(upload)).trim();
+      } catch (e) {
+        logActionError("importSyllabus.readFile", e);
+        if (e instanceof UnsupportedFileError) redirect("/courses/import?msg=import-unsupported");
+        if (!pasted) redirect("/courses/import?msg=import-paste");
+      }
+    }
+    const text = [pasted, fromFile].filter(Boolean).join("\n\n");
+    if (!text) redirect("/courses/import?msg=import-paste");
+    try {
+      const result = await extractSyllabus(text);
+      if (result.topics.length) extracted = result;
+    } catch (e) {
+      logActionError("importSyllabus.extractSyllabus", e);
+    }
+  }
 
-  const extracted = await extractSyllabus(text);
+  if (!extracted && !pasted) redirect("/courses/import?msg=import-paste");
+  const manual = !extracted;
+  if (!extracted) {
+    const [name, ...lines] = pasted.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    extracted = {
+      courseName: name.replace(/^#{1,6}\s+/, "").slice(0, 100),
+      examDate: "",
+      topics: lines.map((line) => line.replace(/^(?:[-*•]|\d+[.)])\s+/, "").slice(0, MAX_TOPIC_TITLE_LENGTH))
+        .filter(Boolean).map((title) => ({ title, effort: 1 })),
+    };
+  }
 
   // Fall back to ~4 weeks out if the syllabus didn't state an exam date — or if
   // the model returned a non-ISO string ("TBD", "Februar 2026"), which would
@@ -372,14 +399,16 @@ export async function importSyllabus(formData: FormData) {
   // UTC midnight of today's Berlin calendar day + 28 days, like every other
   // stored exam date (a raw Date.now() would keep the time-of-day and render on
   // different days in different views near midnight).
+  const today = todayISO();
   const examDate =
-    extracted.examDate && isValidISODate(extracted.examDate)
+    isValidISODate(extracted.examDate) && extracted.examDate >= today && extracted.examDate <= maxFutureISO(today)
       ? new Date(extracted.examDate + "T00:00:00Z")
-      : new Date(toUTCDate(todayISO()).getTime() + 28 * 86400_000);
+      : new Date(toUTCDate(today).getTime() + 28 * 86400_000);
 
   // Bound AI-extracted topics so a huge syllabus can't create unbounded rows.
   const topics = extracted.topics.slice(0, LIMITS.MAX_TOPICS_PER_COURSE);
 
+  await confirmDailyBudget(userId, formData);
   const course = await prisma.course.create({
     data: {
       name: extracted.courseName || "Imported course",
@@ -397,6 +426,7 @@ export async function importSyllabus(formData: FormData) {
   });
 
   await regeneratePlan(course.id);
+  if (manual) redirect(`/courses/${course.id}?msg=imported-manual`);
   // Bonus optimization — 2 more model calls (optimize + self-tests), so it
   // spends 2 more AI tokens; the token charged up top only covered extraction.
   //

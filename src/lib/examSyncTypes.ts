@@ -23,7 +23,7 @@ export type ExamSyncCourse = {
   currentDate: string;
   suggestedKey: string;
   matchedKey: string;
-  hint: "matched" | "ambiguous" | "individual" | "unpublished" | "unmatched";
+  hint: "matched" | "ambiguous" | "individual" | "unpublished" | "unmatched" | "manual";
 };
 
 export type ExamSyncPreview = {

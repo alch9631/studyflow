@@ -14,7 +14,7 @@ export type CourseDetail = Pick<CourseSummary, "id" | "name" | "examDate" | "gra
 export type PublishedExamOption = { key: string; title: string; date: string | null; time: string };
 export type ExamCourse = {
   id: string; name: string; currentDate: string; suggestedKey: string; matchedKey: string;
-  hint: "matched" | "ambiguous" | "individual" | "unpublished" | "unmatched";
+  hint: "matched" | "ambiguous" | "individual" | "unpublished" | "unmatched" | "manual";
   published: { title: string; date: string | null; time: string; location: string } | null;
 };
 export type ExamData = { today: string; semester: string | null; checkedAt: string | null; courses: ExamCourse[]; results: CourseSummary[]; allCourses: CourseSummary[] };

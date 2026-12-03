@@ -106,6 +106,7 @@ const BANNER_KEYS = new Set([
   "analyze-unsupported",
   "analyze-nofile",
   "imported-basic",
+  "imported-manual",
   "graded",
   "grade-invalid",
   "passed",

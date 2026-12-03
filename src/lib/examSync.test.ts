@@ -113,6 +113,16 @@ async function main() {
     topics: { create: { title: "Graphs", effort: 2, order: 0 } },
   }, include: { topics: true } });
   const foreign = await prisma.course.create({ data: { userId: stranger.id, name: "Other course", examDate: course.examDate } });
+  const haw = await prisma.course.create({ data: {
+    userId: owner.id, name: course.name, examDate: course.examDate, sourceCode: "HAW-AI:AD",
+  } });
+  check("keeps HAW exams manual even when the TUHH exam has the same name", () => {
+    const result = buildExamSyncPreview([haw], [], schedule, today).courses[0];
+    assert.equal(result.hint, "manual");
+    assert.equal(result.suggestedKey, "");
+  });
+  await assert.rejects(applyExamDateChanges(owner.id, [{ ...input, courseId: haw.id }], schedule), ExamSyncConflict);
+  assert.equal((await prisma.course.findUniqueOrThrow({ where: { id: haw.id } })).examDate.toISOString(), course.examDate.toISOString());
   const passed = await prisma.course.create({ data: { userId: owner.id, name: "Passed", examDate: course.examDate, passed: true } });
   const completed = await prisma.studyBlock.create({ data: {
     courseId: own.id, topicId: own.topics[0].id, topicTitle: "Graphs", date: new Date(`${today}T00:00:00Z`), minutes: 30, completed: true,

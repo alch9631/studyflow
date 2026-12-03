@@ -1,4 +1,6 @@
 import { prisma } from "./db";
+import { hawModules } from "./hawCatalog";
+import { programByCode } from "./programs";
 import { ApiError } from "./apiError";
 import { previewSchedule, todayISO } from "./planService";
 import { coursePassed } from "./coursePassed";
@@ -85,9 +87,16 @@ export async function mobileCalendar(userId: string, day?: string) {
 }
 
 export async function mobileCatalog(query: string) {
-  return prisma.moduleTemplate.findMany({ where: query ? { OR: [{ name: { contains: query.slice(0, 100) } }, { code: { contains: query.slice(0, 100) } }] } : {},
+  const search = query.trim().slice(0, 100);
+  const term = search.toLowerCase();
+  const haw = hawModules.filter((m) =>
+    [m.name, m.code, m.id, m.university, programByCode(m.program)?.name ?? ""]
+      .some((value) => value.toLowerCase().includes(term)),
+  );
+  const stored = await prisma.moduleTemplate.findMany({ where: search ? { OR: [{ name: { contains: search } }, { code: { contains: search } }, { university: { contains: search } }] } : {},
     orderBy: [{ section: "asc" }, { name: "asc" }], take: 200,
     select: { id: true, code: true, name: true, section: true, ects: true, university: true, program: true, examDate: true, content: true } });
+  return [...stored.slice(0, 200 - haw.length), ...haw];
 }
 
 export async function mobilePreferences(userId: string) {

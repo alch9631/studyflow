@@ -17,7 +17,6 @@ import { BookOpen, GraduationCap } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { getT } from "@/components/i18n/server";
-import { isSyllabusAIEnabled } from "@/lib/syllabus";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -135,14 +134,9 @@ export default async function CoursesPage({
   const active = courses.filter((c) => !coursePassed(c));
   const passedCount = courses.length - active.length;
 
-  // The AI syllabus import is a development affordance when no provider is set:
-  // outside dev with AI off we hide the entry point rather than send the user to
-  // a disabled screen (manual add still covers the same need).
-  const showImport = isSyllabusAIEnabled() || process.env.NODE_ENV !== "production";
-
   const emptyActions = [
     { label: t("courses.browseModules"), href: "/catalog" },
-    ...(showImport ? [{ label: t("courses.importSyllabus"), href: "/courses/import" }] : []),
+    { label: t("courses.importSyllabus"), href: "/courses/import" },
     { label: t("courses.addManually"), href: "/courses/new" },
   ];
 
